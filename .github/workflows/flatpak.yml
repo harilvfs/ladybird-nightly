@@ -1,0 +1,259 @@
+name: Nightly Flatpak
+
+# built after the core package workflow against the same commit as the latest packages-* release.
+# best-effort: a failure here never blocks the distro packages or turns the core run red.
+
+on:
+  workflow_run:
+    workflows: ["Nightly Linux Packages"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Ladybird branch, tag or full commit hash (defaults to the latest package release commit)'
+        required: false
+        default: ''
+        type: string
+      force:
+        description: 'Rebuild even if the release already has a Flatpak'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly-flatpak
+  cancel-in-progress: false
+
+jobs:
+  Prepare:
+    name: Select commit and release
+    runs-on: ubuntu-latest
+
+    outputs:
+      sha: ${{ steps.select.outputs.sha }}
+      short_sha: ${{ steps.select.outputs.short_sha }}
+      date: ${{ steps.select.outputs.date }}
+      release_tag: ${{ steps.select.outputs.release_tag }}
+      should_build: ${{ steps.select.outputs.should_build }}
+
+    steps:
+      - name: Pick the commit and the release to attach to
+        id: select
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUESTED_REF: ${{ inputs.ref }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+
+          date="$(date -u +%Y%m%d)"
+          requested="${REQUESTED_REF:-}"
+          should_build=true
+
+          if [[ -n "$requested" ]]; then
+            sha="$(gh api "repos/LadybirdBrowser/ladybird/commits/${requested}" --jq .sha)"
+            short="${sha:0:7}"
+            # attach only to a release the core workflow created
+            tag="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
+              --json tagName --jq '.[].tagName' |
+              grep -E "^packages-[0-9]+-${short}$" | head -n1 || true)"
+            if [[ -z "$tag" ]]; then
+              echo "No packages-* release exists for ${short}; run the core workflow for that commit first."
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            date="${tag#packages-}"
+            date="${date%%-*}"
+          else
+            tag="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName \
+              --jq '[.[] | select(.tagName | startswith("packages-"))][0].tagName // empty' || true)"
+            if [[ -z "$tag" ]]; then
+              echo "No packages-* release exists yet; nothing to attach a Flatpak to."
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            short="${tag##*-}"
+            date="${tag#packages-}"
+            date="${date%%-*}"
+            sha="$(gh api "repos/LadybirdBrowser/ladybird/commits/${short}" --jq .sha)"
+          fi
+
+          echo "Target release: ${tag}"
+          echo "Upstream commit: ${sha} (${short})"
+
+          if [[ "${FORCE:-false}" != "true" ]]; then
+            assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
+              --json assets --jq '.assets[].name' 2>/dev/null || true)"
+            if grep -q '^ladybird-nightly-flatpak-x86_64-.*\.flatpak$' <<< "$assets"; then
+              echo "Release ${tag} already has a Flatpak; skipping."
+              should_build=false
+            fi
+          fi
+
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${short}" >> "$GITHUB_OUTPUT"
+          echo "date=${date}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "should_build=${should_build}" >> "$GITHUB_OUTPUT"
+
+  Source:
+    name: Source
+    needs: Prepare
+    if: needs.Prepare.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: LadybirdBrowser/ladybird
+          ref: ${{ needs.Prepare.outputs.sha }}
+
+      - name: Package
+        run: |
+          name="ladybird"
+          git archive --prefix= --add-virtual-file="${name}/REVISION:$(git rev-parse HEAD)" --prefix="${name}/" \
+            --output="${name}-source.tar" HEAD
+          xz -9 -T0 "${name}-source.tar"
+
+      - name: Upload
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: source
+          path: '*-source.tar.xz'
+          archive: false
+          if-no-files-found: error
+
+  BuildFlatpak:
+    name: Flatpak, x86_64
+    needs: [Prepare, Source]
+    if: needs.Prepare.outputs.should_build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    # same image and options as upstream's release workflow
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.10
+      options: --privileged
+
+    env:
+      BUNDLE: ladybird-nightly-flatpak-x86_64-${{ needs.Prepare.outputs.date }}-${{ needs.Prepare.outputs.short_sha }}.flatpak
+
+    steps:
+      # stash the manifest; flatpak-builder must not copy this repository into the source tree
+      - name: Check out the nightly repository
+        uses: actions/checkout@v7
+        with:
+          path: nightly
+
+      - name: Stash the vendored manifest
+        run: |
+          cp nightly/flatpak/org.ladybird.Ladybird.json /tmp/ladybird-nightly-flatpak.json
+          rm -rf nightly
+
+      - name: Download the source
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.Source.outputs.artifact-id }}
+
+      - name: Unpack the source
+        run: |
+          tar -xf ./*-source.tar.xz --strip-components=1
+          rm ./*-source.tar.xz
+
+      # copy the baked-in installation into the writable layer so the sdk update can rename it
+      - name: Make the baked-in Flatpak installation writable
+        run: |
+          cp -a /var/lib/flatpak /var/lib/flatpak.rw
+          rm -rf /var/lib/flatpak
+          mv /var/lib/flatpak.rw /var/lib/flatpak
+
+      # use our snapshot; angle, skia and cargo-sources.json still come from upstream
+      - name: Use the vendored Flatpak manifest
+        run: |
+          test -f /tmp/ladybird-nightly-flatpak.json
+          cp /tmp/ladybird-nightly-flatpak.json \
+            Meta/CMake/flatpak/org.ladybird.Ladybird.json
+          python3 - <<'SCRIPT'
+          import json
+          manifest = json.load(open("Meta/CMake/flatpak/org.ladybird.Ladybird.json"))
+          modules = {module["name"]: module for module in manifest["modules"]}
+          assert "-DLADYBIRD_BASELINE_CPU_TARGET=ON" in modules["Ladybird"]["config-opts"]
+          assert any("mkdir -p" in command for command in modules["gn"]["build-commands"])
+          assert modules["libyuv"].get("post-install")
+          print("Vendored manifest checks passed")
+          SCRIPT
+
+      - name: Build
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: ${{ env.BUNDLE }}
+          manifest-path: Meta/CMake/flatpak/org.ladybird.Ladybird.json
+          arch: x86_64
+          cache: false
+          upload-artifact: false
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: pkg-flatpak
+          path: ${{ env.BUNDLE }}
+          if-no-files-found: error
+
+      # upload first, so a bundle that fails to install is still inspectable
+      - name: Smoke test the bundle
+        run: |
+          set -euo pipefail
+
+          ls -lh "$BUNDLE"
+
+          app_command="$(python3 -c 'import json; print(json.load(open("Meta/CMake/flatpak/org.ladybird.Ladybird.json"))["command"])')"
+          if [[ -z "$app_command" ]]; then
+            echo "error: the flatpak manifest does not set a command" >&2
+            exit 1
+          fi
+          echo "App command: ${app_command}"
+
+          flatpak install --system --noninteractive -y "$BUNDLE"
+          flatpak info org.ladybird.Ladybird
+          flatpak run --command=sh org.ladybird.Ladybird -c "test -x '/app/bin/${app_command}'"
+
+  Publish:
+    name: Attach the Flatpak to the release
+    needs: [Prepare, BuildFlatpak]
+    if: needs.Prepare.outputs.should_build == 'true' && needs.BuildFlatpak.result == 'success'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download the bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: pkg-flatpak
+          path: bundle
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.Prepare.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          file="$(find bundle -name '*.flatpak' -print -quit)"
+          [[ -n "$file" ]] || { echo "error: no Flatpak bundle was downloaded" >&2; exit 1; }
+
+          # stable name used by the site and the installer
+          undated="bundle/ladybird-nightly-flatpak-x86_64.flatpak"
+          cp "$file" "$undated"
+
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "error: release ${TAG} does not exist; the core workflow must publish it first" >&2
+            exit 1
+          fi
+
+          echo "Uploading the Flatpak to release: $TAG"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$file" "$undated"

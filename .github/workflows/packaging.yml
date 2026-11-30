@@ -2,8 +2,9 @@ name: Nightly Linux Packages
 
 run-name: Nightly Linux Packages from ${{ inputs.ref || 'master' }}
 
-# build ubuntu, fedora and flatpak packages from upstream setup; maintain arch and opensuse packaging here
+# build ubuntu, fedora and openSUSE packages from upstream setup; maintain arch and opensuse packaging here
 # every distro builds on its own: the release publishes whatever passed, and its description lists only that
+# flatpak and appimage are separate workflows that upload to the release this one creates
 
 on:
   schedule:
@@ -18,10 +19,97 @@ on:
 
 permissions:
   contents: write
+  # read upstream runs to pick the newest commit its ci validated
+  actions: read
 
 jobs:
+  Select:
+    name: Select upstream commit
+    runs-on: ubuntu-latest
+
+    outputs:
+      sha: ${{ steps.select.outputs.sha }}
+      short_sha: ${{ steps.select.outputs.short_sha }}
+      date: ${{ steps.select.outputs.date }}
+      should_build: ${{ steps.select.outputs.should_build }}
+
+    steps:
+      # build the newest commit upstream ci validated, not raw master
+      - name: Pick the commit to build
+        id: select
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+
+          date="$(date -u +%Y%m%d)"
+          requested="${REQUESTED_REF:-master}"
+          should_build=true
+
+          if [[ "$requested" == "master" ]]; then
+            sha="$(gh run list --repo LadybirdBrowser/ladybird --workflow ci.yml \
+              --branch master --event push --status success --limit 1 \
+              --json headSha --jq '.[0].headSha // empty' || true)"
+            if [[ -z "$sha" ]]; then
+              echo "No successful upstream CI run found; using master HEAD."
+              sha="$(gh api repos/LadybirdBrowser/ladybird/commits/master --jq .sha)"
+            else
+              echo "Newest upstream commit with a green CI run: ${sha}"
+            fi
+          else
+            # an explicit ref always wins
+            sha="$(gh api "repos/LadybirdBrowser/ladybird/commits/${requested}" --jq .sha)"
+            echo "Building requested ref ${requested} at ${sha}"
+          fi
+
+          short="${sha:0:7}"
+          echo "Selected upstream commit: ${sha} (${short})"
+
+          # skip a commit we already published, and never downgrade a newer release
+          if [[ "$requested" == "master" ]]; then
+            tag="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName \
+              --jq '[.[] | select(.tagName | startswith("packages-"))][0].tagName // empty' || true)"
+            if [[ -n "$tag" ]]; then
+              released_short="${tag##*-}"
+              echo "Latest package release: ${tag} (${released_short})"
+
+              if [[ "$released_short" == "$short" ]]; then
+                assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
+                  --json assets --jq '.assets[].name' 2>/dev/null || true)"
+                if grep -q '^ladybird-nightly-ubuntu-26.04-x86_64-.*\.deb$' <<< "$assets" &&
+                   grep -q '^ladybird-nightly-fedora-44-x86_64-.*\.rpm$' <<< "$assets" &&
+                   grep -q '^ladybird-nightly-opensuse-tumbleweed-x86_64-.*\.rpm$' <<< "$assets" &&
+                   grep -q '^ladybird-nightly-arch-x86_64-.*\.pkg\.tar\.zst$' <<< "$assets"; then
+                  echo "Release ${tag} already has every core package for ${short}; skipping."
+                  should_build=false
+                fi
+              else
+                released_full="$(gh api "repos/LadybirdBrowser/ladybird/commits/${released_short}" \
+                  --jq .sha 2>/dev/null || true)"
+                status="unknown"
+                if [[ -n "$released_full" ]]; then
+                  status="$(gh api "repos/LadybirdBrowser/ladybird/compare/${released_full}...${sha}" \
+                    --jq .status 2>/dev/null || echo unknown)"
+                fi
+                echo "Selected commit relative to the latest release: ${status}"
+                if [[ "$status" == "behind" || "$status" == "identical" ]]; then
+                  echo "The latest release is not older than ${short}; skipping to avoid a downgrade."
+                  should_build=false
+                fi
+              fi
+            fi
+          fi
+
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${short}" >> "$GITHUB_OUTPUT"
+          echo "date=${date}" >> "$GITHUB_OUTPUT"
+          echo "should_build=${should_build}" >> "$GITHUB_OUTPUT"
+
   Source:
     name: Source
+    needs: Select
+    if: needs.Select.outputs.should_build == 'true'
     runs-on: ubuntu-latest
 
     outputs:
@@ -34,7 +122,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: LadybirdBrowser/ladybird
-          ref: ${{ inputs.ref || 'master' }}
+          ref: ${{ needs.Select.outputs.sha }}
 
       - name: Get commit info
         id: info
@@ -566,106 +654,9 @@ jobs:
           path: out/*
           if-no-files-found: error
 
-  BuildFlatpak:
-    name: Flatpak, x86_64
-    needs: Source
-    runs-on: ubuntu-24.04
-    timeout-minutes: 360
-
-    # same image and options as upstream's release workflow
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.10
-      options: --privileged
-
-    env:
-      BUNDLE: ladybird-nightly-flatpak-x86_64-${{ needs.Source.outputs.date }}-${{ needs.Source.outputs.short_sha }}.flatpak
-
-    steps:
-      - name: Download the source
-        uses: actions/download-artifact@v8
-        with:
-          artifact-ids: ${{ needs.Source.outputs.artifact-id }}
-
-      - name: Unpack the source
-        run: |
-          tar -xf ./*-source.tar.xz --strip-components=1
-          rm ./*-source.tar.xz
-
-      # upstream's workaround: the image bakes the SDK into a read-only layer, and an SDK update from
-      # Flathub then fails with EXDEV. copying the installation into the writable layer first avoids it
-      - name: Make the baked-in Flatpak installation writable
-        run: |
-          cp -a /var/lib/flatpak /var/lib/flatpak.rw
-          rm -rf /var/lib/flatpak
-          mv /var/lib/flatpak.rw /var/lib/flatpak
-
-      # patch the manifest: force the baseline CPU target, and create /app/bin before gn copies into it
-      - name: Patch the flatpak manifest
-        run: |
-          python3 - <<'SCRIPT'
-          import json
-
-          path = "Meta/CMake/flatpak/org.ladybird.Ladybird.json"
-          with open(path) as file:
-              manifest = json.load(file)
-
-          ladybird = next(module for module in manifest["modules"] if module["name"] == "Ladybird")
-          ladybird["config-opts"].append("-DLADYBIRD_BASELINE_CPU_TARGET=ON")
-
-          # upstream's gn-whole-enchilada.sh runs `cp out/gn "$FLATPAK_DEST"/bin/` without
-          # creating the directory first, which fails with "Not a directory" when /app/bin is missing
-          gn = next((module for module in manifest["modules"] if module["name"] == "gn"), None)
-          if gn is not None:
-              commands = gn.setdefault("build-commands", [])
-              mkdir = 'mkdir -p "$FLATPAK_DEST/bin"'
-              if mkdir not in commands:
-                  commands.insert(0, mkdir)
-
-          with open(path, "w") as file:
-              json.dump(manifest, file, indent=4)
-          SCRIPT
-
-      - name: Build
-        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
-        with:
-          bundle: ${{ env.BUNDLE }}
-          manifest-path: Meta/CMake/flatpak/org.ladybird.Ladybird.json
-          arch: x86_64
-          cache: false
-          upload-artifact: false
-
-      - name: Upload
-        uses: actions/upload-artifact@v7
-        with:
-          name: pkg-flatpak
-          path: ${{ env.BUNDLE }}
-          if-no-files-found: error
-
-      # a build that produces a bundle is not the same as a bundle that installs;
-      # install it and start a shell inside the sandbox to catch a broken bundle early.
-      # the artifact is uploaded first, so a failed smoke test still leaves the bundle to inspect;
-      # the release job only publishes it when this whole job passed
-      - name: Smoke test the bundle
-        run: |
-          set -euo pipefail
-
-          ls -lh "$BUNDLE"
-
-          # read the command from the manifest instead of assuming the binary name
-          app_command="$(python3 -c 'import json; print(json.load(open("Meta/CMake/flatpak/org.ladybird.Ladybird.json"))["command"])')"
-          if [[ -z "$app_command" ]]; then
-            echo "error: the flatpak manifest does not set a command" >&2
-            exit 1
-          fi
-          echo "App command: ${app_command}"
-
-          flatpak install --system --noninteractive -y "$BUNDLE"
-          flatpak info org.ladybird.Ladybird
-          flatpak run --command=sh org.ladybird.Ladybird -c "test -x '/app/bin/${app_command}'"
-
   Release:
     name: Publish to GitHub Release
-    needs: [Source, Build, BuildArch, BuildOpenSUSE, BuildFlatpak]
+    needs: [Select, Source, Build, BuildArch, BuildOpenSUSE]
     # runs even when some builds failed, so one broken distro never blocks the others
     if: ${{ !cancelled() && needs.Source.result == 'success' }}
     runs-on: ubuntu-latest
@@ -677,11 +668,6 @@ jobs:
           pattern: pkg-*
           path: out
           merge-multiple: true
-
-      # the flatpak job uploads its bundle before the smoke test, so only keep it if the job passed
-      - name: Drop the Flatpak bundle if its job did not pass
-        if: ${{ needs.BuildFlatpak.result != 'success' }}
-        run: rm -f out/*.flatpak
 
       - name: Publish
         env:
@@ -730,18 +716,20 @@ jobs:
           has_opensuse=0
           has_arch=0
           has_flatpak=0
+          has_appimage=0
           grep -q '^ladybird-nightly-ubuntu-26.04-x86_64-.*\.deb$' <<< "$assets" && has_ubuntu=1
           grep -q '^ladybird-nightly-fedora-44-x86_64-.*\.rpm$' <<< "$assets" && has_fedora=1
           grep -q '^ladybird-nightly-opensuse-tumbleweed-x86_64-.*\.rpm$' <<< "$assets" && has_opensuse=1
           grep -q '^ladybird-nightly-arch-x86_64-.*\.pkg\.tar\.zst$' <<< "$assets" && has_arch=1
           grep -q '^ladybird-nightly-flatpak-x86_64-.*\.flatpak$' <<< "$assets" && has_flatpak=1
+          grep -q '^ladybird-nightly-appimage-x86_64-.*\.AppImage$' <<< "$assets" && has_appimage=1
 
+          # extras are separate workflows, not missing core packages
           missing=()
           [[ "$has_ubuntu" -eq 1 ]] || missing+=("Ubuntu 26.04")
           [[ "$has_fedora" -eq 1 ]] || missing+=("Fedora 44")
           [[ "$has_opensuse" -eq 1 ]] || missing+=("openSUSE Tumbleweed")
           [[ "$has_arch" -eq 1 ]] || missing+=("Arch Linux")
-          [[ "$has_flatpak" -eq 1 ]] || missing+=("Flatpak")
 
           {
             echo "**Ladybird nightly Linux packages**"
@@ -799,12 +787,22 @@ jobs:
               echo '```'
               echo ""
             fi
+            if [[ "$has_appimage" -eq 1 ]]; then
+              echo "Any other distro (portable AppImage):"
+              echo '```bash'
+              echo "chmod +x ./ladybird-nightly-appimage-x86_64-*.AppImage"
+              echo "./ladybird-nightly-appimage-x86_64-*.AppImage"
+              echo '```'
+              echo ""
+            fi
             if [[ ${#missing[@]} -gt 0 ]]; then
               printf -v missing_list '%s, ' "${missing[@]}"
               echo "> The build failed for: ${missing_list%, }. I will check it soon, try the other packages for now."
               echo ""
             fi
-            echo "**Package not working?** If a distro package fails to install or run, use the Flatpak build instead. If the Flatpak also fails, [report the issue](https://github.com/${GITHUB_REPOSITORY}/issues) with your distro, version, and error."
+            echo "Flatpak and AppImage are built by separate workflows after this release, so they appear here a little later when they succeed."
+            echo ""
+            echo "**Package not working?** Try the AppImage or Flatpak build instead. If those also fail, [report the issue](https://github.com/${GITHUB_REPOSITORY}/issues) with your distro, version, and error."
             echo ""
             echo "> Unofficial Ladybird nightly. Some sites may not work, crashes are possible, and security is not guaranteed. Use at your own risk."
           } > /tmp/release-notes.md

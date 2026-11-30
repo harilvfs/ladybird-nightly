@@ -1,0 +1,233 @@
+name: Nightly AppImage
+
+# portable fallback for distros without a native package; runs after the core workflow
+# against the same commit as the latest packages-* release.
+
+on:
+  workflow_run:
+    workflows: ["Nightly Linux Packages"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Ladybird branch, tag or full commit hash (defaults to the latest package release commit)'
+        required: false
+        default: ''
+        type: string
+      force:
+        description: 'Rebuild even if the release already has an AppImage'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly-appimage
+  cancel-in-progress: false
+
+jobs:
+  Prepare:
+    name: Select commit and release
+    runs-on: ubuntu-latest
+
+    outputs:
+      sha: ${{ steps.select.outputs.sha }}
+      short_sha: ${{ steps.select.outputs.short_sha }}
+      date: ${{ steps.select.outputs.date }}
+      release_tag: ${{ steps.select.outputs.release_tag }}
+      should_build: ${{ steps.select.outputs.should_build }}
+
+    steps:
+      - name: Pick the commit and the release to attach to
+        id: select
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUESTED_REF: ${{ inputs.ref }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+
+          date="$(date -u +%Y%m%d)"
+          requested="${REQUESTED_REF:-}"
+          should_build=true
+
+          if [[ -n "$requested" ]]; then
+            sha="$(gh api "repos/LadybirdBrowser/ladybird/commits/${requested}" --jq .sha)"
+            short="${sha:0:7}"
+            # attach only to a release the core workflow created
+            tag="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
+              --json tagName --jq '.[].tagName' |
+              grep -E "^packages-[0-9]+-${short}$" | head -n1 || true)"
+            if [[ -z "$tag" ]]; then
+              echo "No packages-* release exists for ${short}; run the core workflow for that commit first."
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            date="${tag#packages-}"
+            date="${date%%-*}"
+          else
+            tag="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName \
+              --jq '[.[] | select(.tagName | startswith("packages-"))][0].tagName // empty' || true)"
+            if [[ -z "$tag" ]]; then
+              echo "No packages-* release exists yet; nothing to attach an AppImage to."
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            short="${tag##*-}"
+            date="${tag#packages-}"
+            date="${date%%-*}"
+            sha="$(gh api "repos/LadybirdBrowser/ladybird/commits/${short}" --jq .sha)"
+          fi
+
+          echo "Target release: ${tag}"
+          echo "Upstream commit: ${sha} (${short})"
+
+          if [[ "${FORCE:-false}" != "true" ]]; then
+            assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
+              --json assets --jq '.assets[].name' 2>/dev/null || true)"
+            if grep -q '^ladybird-nightly-appimage-x86_64-.*\.AppImage$' <<< "$assets"; then
+              echo "Release ${tag} already has an AppImage; skipping."
+              should_build=false
+            fi
+          fi
+
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${short}" >> "$GITHUB_OUTPUT"
+          echo "date=${date}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "should_build=${should_build}" >> "$GITHUB_OUTPUT"
+
+  Source:
+    name: Source
+    needs: Prepare
+    if: needs.Prepare.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: LadybirdBrowser/ladybird
+          ref: ${{ needs.Prepare.outputs.sha }}
+
+      - name: Package
+        run: |
+          name="ladybird"
+          git archive --prefix= --add-virtual-file="${name}/REVISION:$(git rev-parse HEAD)" --prefix="${name}/" \
+            --output="${name}-source.tar" HEAD
+          xz -9 -T0 "${name}-source.tar"
+
+      - name: Upload
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: source
+          path: '*-source.tar.xz'
+          archive: false
+          if-no-files-found: error
+
+  BuildAppImage:
+    name: AppImage, x86_64
+    needs: [Prepare, Source]
+    if: needs.Prepare.outputs.should_build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    # ubuntu 24.04 is the oldest system ladybird builds for, so this glibc is the floor
+    container:
+      image: docker.io/library/ubuntu:24.04
+      options: --ulimit core=1
+
+    env:
+      DATE: ${{ needs.Prepare.outputs.date }}
+      SHORT_SHA: ${{ needs.Prepare.outputs.short_sha }}
+
+    steps:
+      - name: Download the source
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.Source.outputs.artifact-id }}
+
+      - name: Install xz to unpack the source
+        run: |
+          apt-get update -o APT::Update::Error-Mode=any
+          apt-get install -y --no-install-recommends xz-utils
+
+      - name: Unpack the source
+        run: |
+          tar -xf ./*-source.tar.xz --strip-components=1
+          rm ./*-source.tar.xz
+
+      - name: Install the build dependencies
+        run: ./Meta/Docker/ci/install-build-dependencies.sh
+
+      - name: Build
+        uses: LadybirdBrowser/ladybird/.github/actions/build@master
+        with:
+          os: 'Linux'
+          arch: 'x86_64'
+          toolchain: 'Clang'
+          build_preset: 'Distribution'
+          use_caches: false
+
+      - name: Package the AppImage
+        run: |
+          set -euo pipefail
+
+          VERSION="nightly-${DATE}-${SHORT_SHA}"
+
+          # drop upstream's update url so it cannot replace this nightly with an official build
+          sed -i 's|^update_information=.*|update_information=""|' Meta/package-appimage.sh
+          sed -i 's| -u "\$update_information"||' Meta/package-appimage.sh
+
+          ./Meta/package-appimage.sh Build "$VERSION" x86_64 out
+
+          mkdir -p "${GITHUB_WORKSPACE}/artifact"
+          mv "out/ladybird-${VERSION}-Linux-x86_64.AppImage" \
+            "${GITHUB_WORKSPACE}/artifact/ladybird-nightly-appimage-x86_64-${DATE}-${SHORT_SHA}.AppImage"
+          ls -lh "${GITHUB_WORKSPACE}/artifact"
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: pkg-appimage
+          path: artifact/*
+          if-no-files-found: error
+
+  Publish:
+    name: Attach the AppImage to the release
+    needs: [Prepare, BuildAppImage]
+    if: needs.Prepare.outputs.should_build == 'true' && needs.BuildAppImage.result == 'success'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download the AppImage
+        uses: actions/download-artifact@v8
+        with:
+          name: pkg-appimage
+          path: artifact
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.Prepare.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          file="$(find artifact -name '*.AppImage' -print -quit)"
+          [[ -n "$file" ]] || { echo "error: no AppImage was downloaded" >&2; exit 1; }
+
+          # stable name used by the site and future installer support
+          undated="artifact/ladybird-nightly-appimage-x86_64.AppImage"
+          cp "$file" "$undated"
+
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "error: release ${TAG} does not exist; the core workflow must publish it first" >&2
+            exit 1
+          fi
+
+          echo "Uploading the AppImage to release: $TAG"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$file" "$undated"
