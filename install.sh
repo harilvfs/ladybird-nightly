@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 # usage: curl -fsSL https://raw.githubusercontent.com/harilvfs/ladybird-nightly/main/install.sh | bash
+# appimage:  curl -fsSL ... | bash -s -- --appimage
 # flatpak:   curl -fsSL ... | bash -s -- --flatpak
 # uninstall: curl -fsSL ... | bash -s -- --uninstall
 
@@ -10,6 +11,7 @@ REPO="harilvfs/ladybird-nightly"
 DEFAULT_INSTALL_DIR="$HOME/.local/ladybird-nightly"
 UNINSTALL=0
 FORCE_FLATPAK=0
+FORCE_APPIMAGE=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -21,8 +23,13 @@ while [[ $# -gt 0 ]]; do
       FORCE_FLATPAK=1
       shift
       ;;
+    --appimage)
+      FORCE_APPIMAGE=1
+      shift
+      ;;
     --help | -h)
-      echo "Usage: install.sh [--flatpak] [--uninstall]"
+      echo "Usage: install.sh [--flatpak | --appimage] [--uninstall]"
+      echo "  --appimage    install the AppImage instead of the package for this distro"
       echo "  --flatpak     install the Flatpak instead of the package for this distro"
       echo "  --uninstall   remove the distro package, the Flatpak and local install files"
       exit 0
@@ -34,6 +41,11 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ "$FORCE_FLATPAK" -eq 1 && "$FORCE_APPIMAGE" -eq 1 ]]; then
+  echo "error: --flatpak and --appimage cannot be used together." >&2
+  exit 1
+fi
 
 if [[ "$UNINSTALL" -eq 1 ]]; then
   echo "Uninstalling Ladybird nightly..."
@@ -91,6 +103,7 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
   rm -f "$HOME/.local/bin/ladybird" "$HOME/.local/bin/lb"
   rm -f "$HOME/.local/share/applications/ladybird-nightly.desktop"
   rm -f "$HOME/.local/share/icons/hicolor/256x256/apps/ladybird.png"
+  rm -f "$HOME/.local/share/icons/hicolor/scalable/apps/ladybird-nightly.svg"
   echo "Removed local install files."
   echo "Done."
   exit 0
@@ -126,7 +139,7 @@ NATIVE_PREFIX=""
 NATIVE_EXT=""
 NATIVE_TYPE=""
 
-# asset names are ladybird-nightly-<distro>-x86_64-<date>-<sha>.<ext>, as named by the packages workflow
+# asset names are ladybird-nightly-<distro>-x86_64-<date>-<sha>.<ext> as named by the packages workflow
 if [[ "$DISTRO_ID" == "ubuntu" && "$DISTRO_VERSION" == "26.04" ]]; then
   NATIVE_PREFIX="ladybird-nightly-ubuntu-26.04-x86_64"
   NATIVE_EXT="deb"
@@ -147,14 +160,16 @@ fi
 
 if [[ "$FORCE_FLATPAK" -eq 1 ]]; then
   echo "Installing the Flatpak as requested."
+elif [[ "$FORCE_APPIMAGE" -eq 1 ]]; then
+  echo "Installing the AppImage as requested."
 elif [[ -z "$NATIVE_PREFIX" ]]; then
-  echo "No native package for ${DISTRO_ID:-this distro} ${DISTRO_VERSION}, using the Flatpak instead."
+  echo "No native package for ${DISTRO_ID:-this distro} ${DISTRO_VERSION}, trying the AppImage instead."
 else
   echo "Looking for a package built for $DISTRO_ID ${DISTRO_VERSION} ..."
 fi
 
 # read the release tags from the public atom feed. unlike api.github.com it has no
-# 60-requests-per-hour limit per IP, which can causes "403" errors from the API
+# 60-requests-per-hour limit per IP which can causes "403" errors from the API
 FEED=$(curl -fsSL "https://github.com/${REPO}/releases.atom") || {
   echo "error: could not fetch the release list from github.com/${REPO}." >&2
   exit 1
@@ -174,7 +189,7 @@ PACKAGE_URL=""
 PACKAGE_TYPE=""
 
 # newest first; use the first release that has a package for this distro
-if [[ "$FORCE_FLATPAK" -eq 0 && -n "$NATIVE_PREFIX" ]]; then
+if [[ "$FORCE_FLATPAK" -eq 0 && "$FORCE_APPIMAGE" -eq 0 && -n "$NATIVE_PREFIX" ]]; then
   for tag in $TAGS; do
     url="https://github.com/${REPO}/releases/download/${tag}/${NATIVE_PREFIX}-${tag#packages-}.${NATIVE_EXT}"
     # one-byte range request: the signed download links do not accept HEAD requests
@@ -185,12 +200,27 @@ if [[ "$FORCE_FLATPAK" -eq 0 && -n "$NATIVE_PREFIX" ]]; then
     fi
   done
   if [[ -z "$PACKAGE_URL" ]]; then
-    echo "No native package found in recent releases, trying the Flatpak."
+    echo "No native package found in recent releases, trying the AppImage."
   fi
 fi
 
-# the Flatpak works on any distro, so it is also the fallback
-if [[ -z "$PACKAGE_URL" ]]; then
+# the AppImage is portable and needs no extra runtime so it comes before the Flatpak
+if [[ -z "$PACKAGE_URL" && "$FORCE_FLATPAK" -eq 0 ]]; then
+  for tag in $TAGS; do
+    url="https://github.com/${REPO}/releases/download/${tag}/ladybird-nightly-appimage-x86_64-${tag#packages-}.AppImage"
+    if curl -fsSL -r 0-0 -o /dev/null "$url" 2>/dev/null; then
+      PACKAGE_URL="$url"
+      PACKAGE_TYPE="appimage"
+      break
+    fi
+  done
+  if [[ -z "$PACKAGE_URL" && "$FORCE_APPIMAGE" -eq 0 ]]; then
+    echo "No AppImage found in recent releases, trying the Flatpak."
+  fi
+fi
+
+# the Flatpak is the last fallback; it also works on older distros
+if [[ -z "$PACKAGE_URL" && "$FORCE_APPIMAGE" -eq 0 ]]; then
   for tag in $TAGS; do
     url="https://github.com/${REPO}/releases/download/${tag}/ladybird-nightly-flatpak-x86_64-${tag#packages-}.flatpak"
     if curl -fsSL -r 0-0 -o /dev/null "$url" 2>/dev/null; then
@@ -202,8 +232,14 @@ if [[ -z "$PACKAGE_URL" ]]; then
 fi
 
 [[ -n "$PACKAGE_URL" ]] || {
-  echo "error: no Ladybird nightly package was found in recent releases." >&2
-  echo "The build for your distro may have failed, try again later." >&2
+  if [[ "$FORCE_FLATPAK" -eq 1 ]]; then
+    echo "error: no Flatpak build was found in recent releases." >&2
+  elif [[ "$FORCE_APPIMAGE" -eq 1 ]]; then
+    echo "error: no AppImage build was found in recent releases." >&2
+  else
+    echo "error: no Ladybird nightly package was found in recent releases." >&2
+  fi
+  echo "The build may still be running or may have failed, try again later." >&2
   exit 1
 }
 
@@ -221,9 +257,9 @@ PACKAGE_FILE="$PACKAGE_TMP/$(basename "$PACKAGE_URL")"
 echo "Downloading: $PACKAGE_URL"
 curl -fSL --progress-bar -o "$PACKAGE_FILE" "$PACKAGE_URL"
 
-# the Flatpak goes into the user installation, so only the distro packages need root
+# the Flatpak and AppImage install to the user directory so only the distro packages need root
 SUDO=()
-if [[ "$PACKAGE_TYPE" != "flatpak" && "$(id -u)" -ne 0 ]]; then
+if [[ "$PACKAGE_TYPE" != "flatpak" && "$PACKAGE_TYPE" != "appimage" && "$(id -u)" -ne 0 ]]; then
   command -v sudo &>/dev/null || {
     echo "error: sudo is required to install a distro package." >&2
     exit 1
@@ -236,6 +272,38 @@ case "$PACKAGE_TYPE" in
   rpm) "${SUDO[@]}" dnf install -y "$PACKAGE_FILE" ;;
   zypper) "${SUDO[@]}" zypper --non-interactive install --allow-unsigned-rpm "$PACKAGE_FILE" ;;
   pacman) "${SUDO[@]}" pacman -U --noconfirm "$PACKAGE_FILE" ;;
+  appimage)
+    APPIMAGE_TARGET="$DEFAULT_INSTALL_DIR/ladybird.AppImage"
+    mkdir -p "$DEFAULT_INSTALL_DIR" "$HOME/.local/bin" \
+      "$HOME/.local/share/applications" \
+      "$HOME/.local/share/icons/hicolor/scalable/apps"
+
+    install -m 755 "$PACKAGE_FILE" "$APPIMAGE_TARGET"
+    ln -sf "$APPIMAGE_TARGET" "$HOME/.local/bin/ladybird"
+
+    # pull the icon out of the bundle so the menu entry has one
+    icon="$HOME/.local/share/icons/hicolor/scalable/apps/ladybird-nightly.svg"
+    if (cd "$PACKAGE_TMP" && "$APPIMAGE_TARGET" --appimage-extract 'org.ladybird.Ladybird.svg' >/dev/null 2>&1) &&
+      [[ -f "$PACKAGE_TMP/squashfs-root/org.ladybird.Ladybird.svg" ]]; then
+      mv "$PACKAGE_TMP/squashfs-root/org.ladybird.Ladybird.svg" "$icon"
+    fi
+
+    cat > "$HOME/.local/share/applications/ladybird-nightly.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Ladybird Nightly
+Comment=Unofficial Ladybird nightly browser
+Exec="$APPIMAGE_TARGET" %U
+Icon=ladybird-nightly
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+EOF
+
+    if command -v update-desktop-database &>/dev/null; then
+      update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
+    fi
+    ;;
   flatpak)
     # the bundle needs the KDE runtime from Flathub
     flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
@@ -245,6 +313,19 @@ esac
 
 if [[ "$PACKAGE_TYPE" == "flatpak" ]]; then
   echo "Ladybird nightly installed as a Flatpak. Run it with: flatpak run org.ladybird.Ladybird"
+elif [[ "$PACKAGE_TYPE" == "appimage" ]]; then
+  if ! "$APPIMAGE_TARGET" --appimage-version >/dev/null 2>&1; then
+    echo "warning: the AppImage could not start. On Debian/Ubuntu install libfuse2, or use --flatpak." >&2
+  fi
+  case ":$PATH:" in
+    *":$HOME/.local/bin:"*)
+      echo "Ladybird nightly installed as an AppImage. Run it with: ladybird"
+      ;;
+    *)
+      echo "Ladybird nightly installed as an AppImage. Run it with: $APPIMAGE_TARGET"
+      echo "Add $HOME/.local/bin to PATH to use the ladybird command."
+      ;;
+  esac
 else
   echo "Ladybird nightly installed from the distro package. Run it with: ladybird"
 fi
