@@ -137,6 +137,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
 
+    # steps in a container job run with sh (dash on ubuntu) unless told otherwise, and dash
+    # rejects "set -o pipefail"; use bash for every step in this job
+    defaults:
+      run:
+        shell: bash
+
     # ubuntu 24.04 is the oldest system ladybird builds for, so this glibc is the floor
     container:
       image: docker.io/library/ubuntu:24.04
@@ -145,6 +151,8 @@ jobs:
     env:
       DATE: ${{ needs.Prepare.outputs.date }}
       SHORT_SHA: ${{ needs.Prepare.outputs.short_sha }}
+      # appimagetool needs FUSE, which a container does not have; this makes it unpack and run itself
+      APPIMAGE_EXTRACT_AND_RUN: 1
 
     steps:
       - name: Download the source
