@@ -3,6 +3,7 @@
 # usage: curl -fsSL https://raw.githubusercontent.com/harilvfs/ladybird-nightly/main/install.sh | bash
 # appimage:  curl -fsSL ... | bash -s -- --appimage
 # flatpak:   curl -fsSL ... | bash -s -- --flatpak
+# distro:    curl -fsSL ... | bash -s -- --ubuntu
 # uninstall: curl -fsSL ... | bash -s -- --uninstall
 
 set -euo pipefail
@@ -12,6 +13,7 @@ DEFAULT_INSTALL_DIR="$HOME/.local/ladybird-nightly"
 UNINSTALL=0
 FORCE_FLATPAK=0
 FORCE_APPIMAGE=0
+FORCE_NATIVE=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -27,8 +29,20 @@ while [[ $# -gt 0 ]]; do
       FORCE_APPIMAGE=1
       shift
       ;;
+    --ubuntu | --fedora | --opensuse | --archlinux)
+      if [[ -n "$FORCE_NATIVE" ]]; then
+        echo "error: only one distro flag can be used at a time." >&2
+        exit 1
+      fi
+      FORCE_NATIVE="${1#--}"
+      shift
+      ;;
     --help | -h)
-      echo "Usage: install.sh [--flatpak | --appimage] [--uninstall]"
+      echo "Usage: install.sh [--ubuntu | --fedora | --opensuse | --archlinux | --flatpak | --appimage] [--uninstall]"
+      echo "  --ubuntu      install the Ubuntu 26.04 package"
+      echo "  --fedora      install the Fedora 44 package"
+      echo "  --opensuse    install the openSUSE Tumbleweed package"
+      echo "  --archlinux   install the Arch Linux package"
       echo "  --appimage    install the AppImage instead of the package for this distro"
       echo "  --flatpak     install the Flatpak instead of the package for this distro"
       echo "  --uninstall   remove the distro package, the Flatpak and local install files"
@@ -42,8 +56,12 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ "$FORCE_FLATPAK" -eq 1 && "$FORCE_APPIMAGE" -eq 1 ]]; then
-  echo "error: --flatpak and --appimage cannot be used together." >&2
+FORCED=$((FORCE_FLATPAK + FORCE_APPIMAGE))
+if [[ -n "$FORCE_NATIVE" ]]; then
+  FORCED=$((FORCED + 1))
+fi
+if [[ "$FORCED" -gt 1 ]]; then
+  echo "error: only one of --flatpak, --appimage or a distro flag can be used." >&2
   exit 1
 fi
 
@@ -138,27 +156,59 @@ fi
 NATIVE_PREFIX=""
 NATIVE_EXT=""
 NATIVE_TYPE=""
+NATIVE_LABEL=""
 
 # asset names are ladybird-nightly-<distro>-x86_64-<date>-<sha>.<ext> as named by the packages workflow
-if [[ "$DISTRO_ID" == "ubuntu" && "$DISTRO_VERSION" == "26.04" ]]; then
-  NATIVE_PREFIX="ladybird-nightly-ubuntu-26.04-x86_64"
-  NATIVE_EXT="deb"
-  NATIVE_TYPE="deb"
-elif [[ "$DISTRO_ID" == "fedora" && "$DISTRO_VERSION" == "44" ]]; then
-  NATIVE_PREFIX="ladybird-nightly-fedora-44-x86_64"
-  NATIVE_EXT="rpm"
-  NATIVE_TYPE="rpm"
-elif [[ "$DISTRO_ID" == "opensuse-tumbleweed" ]]; then
-  NATIVE_PREFIX="ladybird-nightly-opensuse-tumbleweed-x86_64"
-  NATIVE_EXT="rpm"
-  NATIVE_TYPE="zypper"
-elif [[ " $DISTRO_ID $DISTRO_ID_LIKE " == *" arch "* ]]; then
-  NATIVE_PREFIX="ladybird-nightly-arch-x86_64"
-  NATIVE_EXT="pkg.tar.zst"
-  NATIVE_TYPE="pacman"
+if [[ -z "$FORCE_NATIVE" ]]; then
+  if [[ "$DISTRO_ID" == "ubuntu" && "$DISTRO_VERSION" == "26.04" ]]; then
+    NATIVE_PREFIX="ladybird-nightly-ubuntu-26.04-x86_64"
+    NATIVE_EXT="deb"
+    NATIVE_TYPE="deb"
+  elif [[ "$DISTRO_ID" == "fedora" && "$DISTRO_VERSION" == "44" ]]; then
+    NATIVE_PREFIX="ladybird-nightly-fedora-44-x86_64"
+    NATIVE_EXT="rpm"
+    NATIVE_TYPE="rpm"
+  elif [[ "$DISTRO_ID" == "opensuse-tumbleweed" ]]; then
+    NATIVE_PREFIX="ladybird-nightly-opensuse-tumbleweed-x86_64"
+    NATIVE_EXT="rpm"
+    NATIVE_TYPE="zypper"
+  elif [[ " $DISTRO_ID $DISTRO_ID_LIKE " == *" arch "* ]]; then
+    NATIVE_PREFIX="ladybird-nightly-arch-x86_64"
+    NATIVE_EXT="pkg.tar.zst"
+    NATIVE_TYPE="pacman"
+  fi
+else
+  case "$FORCE_NATIVE" in
+    ubuntu)
+      NATIVE_PREFIX="ladybird-nightly-ubuntu-26.04-x86_64"
+      NATIVE_EXT="deb"
+      NATIVE_TYPE="deb"
+      NATIVE_LABEL="Ubuntu 26.04"
+      ;;
+    fedora)
+      NATIVE_PREFIX="ladybird-nightly-fedora-44-x86_64"
+      NATIVE_EXT="rpm"
+      NATIVE_TYPE="rpm"
+      NATIVE_LABEL="Fedora 44"
+      ;;
+    opensuse)
+      NATIVE_PREFIX="ladybird-nightly-opensuse-tumbleweed-x86_64"
+      NATIVE_EXT="rpm"
+      NATIVE_TYPE="zypper"
+      NATIVE_LABEL="openSUSE Tumbleweed"
+      ;;
+    archlinux)
+      NATIVE_PREFIX="ladybird-nightly-arch-x86_64"
+      NATIVE_EXT="pkg.tar.zst"
+      NATIVE_TYPE="pacman"
+      NATIVE_LABEL="Arch Linux"
+      ;;
+  esac
 fi
 
-if [[ "$FORCE_FLATPAK" -eq 1 ]]; then
+if [[ -n "$FORCE_NATIVE" ]]; then
+  echo "Installing the $NATIVE_LABEL package as requested."
+elif [[ "$FORCE_FLATPAK" -eq 1 ]]; then
   echo "Installing the Flatpak as requested."
 elif [[ "$FORCE_APPIMAGE" -eq 1 ]]; then
   echo "Installing the AppImage as requested."
@@ -199,13 +249,13 @@ if [[ "$FORCE_FLATPAK" -eq 0 && "$FORCE_APPIMAGE" -eq 0 && -n "$NATIVE_PREFIX" ]
       break
     fi
   done
-  if [[ -z "$PACKAGE_URL" ]]; then
+  if [[ -z "$PACKAGE_URL" && -z "$FORCE_NATIVE" ]]; then
     echo "No native package found in recent releases, trying the AppImage."
   fi
 fi
 
 # the AppImage is portable and needs no extra runtime so it comes before the Flatpak
-if [[ -z "$PACKAGE_URL" && "$FORCE_FLATPAK" -eq 0 ]]; then
+if [[ -z "$PACKAGE_URL" && "$FORCE_FLATPAK" -eq 0 && -z "$FORCE_NATIVE" ]]; then
   for tag in $TAGS; do
     url="https://github.com/${REPO}/releases/download/${tag}/ladybird-nightly-appimage-x86_64-${tag#packages-}.AppImage"
     if curl -fsSL -r 0-0 -o /dev/null "$url" 2>/dev/null; then
@@ -220,7 +270,7 @@ if [[ -z "$PACKAGE_URL" && "$FORCE_FLATPAK" -eq 0 ]]; then
 fi
 
 # the Flatpak is the last fallback; it also works on older distros
-if [[ -z "$PACKAGE_URL" && "$FORCE_APPIMAGE" -eq 0 ]]; then
+if [[ -z "$PACKAGE_URL" && "$FORCE_APPIMAGE" -eq 0 && -z "$FORCE_NATIVE" ]]; then
   for tag in $TAGS; do
     url="https://github.com/${REPO}/releases/download/${tag}/ladybird-nightly-flatpak-x86_64-${tag#packages-}.flatpak"
     if curl -fsSL -r 0-0 -o /dev/null "$url" 2>/dev/null; then
@@ -236,6 +286,8 @@ fi
     echo "error: no Flatpak build was found in recent releases." >&2
   elif [[ "$FORCE_APPIMAGE" -eq 1 ]]; then
     echo "error: no AppImage build was found in recent releases." >&2
+  elif [[ -n "$FORCE_NATIVE" ]]; then
+    echo "error: no $NATIVE_LABEL package was found in recent releases." >&2
   else
     echo "error: no Ladybird nightly package was found in recent releases." >&2
   fi
@@ -247,6 +299,20 @@ if [[ "$PACKAGE_TYPE" == "flatpak" ]]; then
   command -v flatpak &>/dev/null || {
     echo "error: this install needs Flatpak, which is not installed." >&2
     echo "Install it first: https://flatpak.org/setup/" >&2
+    exit 1
+  }
+fi
+
+# a forced distro package needs that distro's package manager
+if [[ -n "$FORCE_NATIVE" ]]; then
+  case "$PACKAGE_TYPE" in
+    deb) INSTALL_TOOL="apt-get" ;;
+    rpm) INSTALL_TOOL="dnf" ;;
+    zypper) INSTALL_TOOL="zypper" ;;
+    pacman) INSTALL_TOOL="pacman" ;;
+  esac
+  command -v "$INSTALL_TOOL" &>/dev/null || {
+    echo "error: --$FORCE_NATIVE needs $INSTALL_TOOL, which is not installed." >&2
     exit 1
   }
 fi
