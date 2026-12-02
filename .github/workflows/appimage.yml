@@ -78,7 +78,12 @@ jobs:
             short="${tag##*-}"
             date="${tag#packages-}"
             date="${date%%-*}"
-            sha="$(gh api "repos/LadybirdBrowser/ladybird/commits/${short}" --jq .sha)"
+            # read the full sha from the release notes
+            sha="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body --jq .body |
+              grep -oE '/commit/[0-9a-f]{40}' | head -n1 | sed 's#/commit/##' || true)"
+            if [[ -z "$sha" ]]; then
+              sha="$(gh api "repos/LadybirdBrowser/ladybird/commits/${short}" --jq .sha)"
+            fi
           fi
 
           echo "Target release: ${tag}"
@@ -191,6 +196,9 @@ jobs:
           # drop upstream's update url so it cannot replace this nightly with an official build
           sed -i 's|^update_information=.*|update_information=""|' Meta/package-appimage.sh
           sed -i 's| -u "\$update_information"||' Meta/package-appimage.sh
+
+          # retry transient download errors
+          sed -i 's|curl --fail --location --silent --show-error|curl --fail --location --silent --show-error --retry 5 --retry-all-errors --retry-delay 5|' Meta/package-appimage.sh
 
           ./Meta/package-appimage.sh Build "$VERSION" x86_64 out
 
