@@ -85,8 +85,14 @@ jobs:
                   should_build=false
                 fi
               else
-                released_full="$(gh api "repos/LadybirdBrowser/ladybird/commits/${released_short}" \
-                  --jq .sha 2>/dev/null || true)"
+                # read the full sha from the release notes
+                released_full="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
+                  --json body --jq .body 2>/dev/null |
+                  grep -oE '/commit/[0-9a-f]{40}' | head -n1 | sed 's#/commit/##' || true)"
+                if [[ -z "$released_full" ]]; then
+                  released_full="$(gh api "repos/LadybirdBrowser/ladybird/commits/${released_short}" \
+                    --jq .sha 2>/dev/null || true)"
+                fi
                 status="unknown"
                 if [[ -n "$released_full" ]]; then
                   status="$(gh api "repos/LadybirdBrowser/ladybird/compare/${released_full}...${sha}" \
