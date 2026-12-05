@@ -8,7 +8,10 @@ run-name: Nightly Linux Packages from ${{ inputs.ref || 'master' }}
 
 on:
   schedule:
-    - cron: '0 2 * * *'
+    # github delays or drops runs at the top of the hour, so use an off minute
+    - cron: '17 2 * * *'
+    # second attempt in case the first schedule is delayed or dropped
+    - cron: '17 8 * * *'
   workflow_dispatch:
     inputs:
       ref:
@@ -21,6 +24,10 @@ permissions:
   contents: write
   # read upstream runs to pick the newest commit its ci validated
   actions: read
+
+concurrency:
+  group: nightly-packages
+  cancel-in-progress: false
 
 jobs:
   Select:
