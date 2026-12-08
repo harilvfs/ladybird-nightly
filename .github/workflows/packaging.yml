@@ -426,7 +426,7 @@ jobs:
             echo "license=('BSD-2-Clause')"
             echo "depends=(${DEPENDS})"
             echo "provides=('ladybird')"
-            echo "conflicts=('ladybird' 'ladybird-git')"
+            echo "conflicts=('ladybird' 'ladybird-git' 'ladybird-bin')"
             echo "options=('!strip' '!debug' '!lto' '!emptydirs')"
             echo 'package() {'
             echo '  cp -a "$STAGE/." "$pkgdir/"'
