@@ -1,0 +1,157 @@
+name: Installer
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/*.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '**/*.sh'
+      - 'deny.toml'
+      - 'taplo.toml'
+      - 'rustfmt.toml'
+      - 'rust-toolchain.toml'
+      - '.cargo/config.toml'
+      - '.github/workflows/installer.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - '**/*.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '**/*.sh'
+      - 'deny.toml'
+      - 'taplo.toml'
+      - 'rustfmt.toml'
+      - 'rust-toolchain.toml'
+      - '.cargo/config.toml'
+      - '.github/workflows/installer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@1.96.1
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}
+
+      - name: Install tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: taplo-cli,cargo-deny
+
+      - name: Install shell tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck shfmt
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Check
+        run: cargo check --all-targets --locked
+
+      - name: Run tests
+        run: cargo test --all-targets --locked
+
+      - name: Check toml formatting
+        run: taplo fmt --check
+
+      - name: Check dependencies
+        run: cargo deny check
+
+      - name: Check shell scripts
+        run: shellcheck --severity=warning install.sh shellcheck.sh shfmt.sh
+
+      - name: Check shell formatting
+        run: shfmt -d -i 2 -sr install.sh shellcheck.sh shfmt.sh
+
+  build:
+    name: Build static binary
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@1.96.1
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      - name: Install musl tools
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release --locked --target x86_64-unknown-linux-musl
+
+      - name: Stage binary
+        run: |
+          cp target/x86_64-unknown-linux-musl/release/ladybird-nightly-installer \
+            ladybird-nightly-installer-x86_64-unknown-linux-musl
+          sha256sum ladybird-nightly-installer-x86_64-unknown-linux-musl \
+            > ladybird-nightly-installer-x86_64-unknown-linux-musl.sha256
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: ladybird-nightly-installer-x86_64-unknown-linux-musl
+          path: |
+            ladybird-nightly-installer-x86_64-unknown-linux-musl
+            ladybird-nightly-installer-x86_64-unknown-linux-musl.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish latest installer
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download binary
+        uses: actions/download-artifact@v7
+        with:
+          name: ladybird-nightly-installer-x86_64-unknown-linux-musl
+
+      # install.sh downloads from the fixed installer-latest tag, so overwrite
+      # that release instead of creating one per commit
+      - name: Publish to the installer-latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view installer-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create installer-latest \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Installer (latest)" \
+              --notes "Latest build of the Rust installer from the main branch. Use install.sh to download and run it." \
+              --latest=false
+          gh release upload installer-latest \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber \
+            ladybird-nightly-installer-x86_64-unknown-linux-musl \
+            ladybird-nightly-installer-x86_64-unknown-linux-musl.sha256

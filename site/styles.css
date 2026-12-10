@@ -192,6 +192,7 @@ a { color: inherit; }
 .build-note-heading .note-icon { line-height: 1; }
 .compat-warning .note-icon { margin: 0; line-height: 1; }
 .build-note p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.install-note { margin-top: 26px; }
 .build-note strong { color: var(--ink); }
 .site-footer { margin-top: 60px; border-top: 1px solid var(--line); background: #100f16; }
 .site-footer > .wrap { padding-top: 56px; padding-bottom: 26px; }
