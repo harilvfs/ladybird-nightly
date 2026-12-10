@@ -1,0 +1,40 @@
+[package]
+name = "ladybird-nightly-installer"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.96"
+description = "Command line installer for the unofficial Ladybird nightly Linux packages"
+license = "MIT"
+repository = "https://github.com/harilvfs/ladybird-nightly"
+default-run = "ladybird-nightly-installer"
+
+[lib]
+name = "ladybird_nightly_installer"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ladybird-nightly-installer"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+clap = { version = "4.5", features = ["derive"] }
+console = "0.16"
+dirs = "5.0"
+indicatif = "0.18"
+inquire = "0.9"
+libc = "0.2"
+regex = "1.11"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tempfile = "3.14"
+ureq = "2.12"
+
+[profile.release]
+opt-level = "z"
+debug = false
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+incremental = false

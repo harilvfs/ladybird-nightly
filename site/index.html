@@ -158,6 +158,9 @@ curl -fsSL https://raw.githubusercontent.com/harilvfs/ladybird-nightly/main/inst
           <summary>Uninstall Ladybird Nightly</summary>
           <div class="terminal"><div class="terminal-head"><span>TERMINAL</span></div><div class="terminal-command"><pre><code id="uninstall-command">curl -fsSL https://raw.githubusercontent.com/harilvfs/ladybird-nightly/main/install.sh | bash -s -- --uninstall</code></pre><button data-copy-target="uninstall-command" type="button" aria-label="Copy uninstall command">COPY</button></div><div class="terminal-foot">Removes the installed distro package, AppImage or Flatpak and older local launcher files.</div></div>
         </details>
+        <div class="wrap">
+          <aside class="compat-warning install-note" aria-label="Important note"><div class="compat-warning-heading"><span class="note-icon" aria-hidden="true">i</span><strong>Important note</strong></div><p><b>The installer is written in Rust.</b> It downloads as a small prebuilt binary, verifies its SHA-256 checksum, and runs on your system. It then fetches only the Ladybird build you choose, so there are no extra downloads to worry about.</p></aside>
+        </div>
       </section>
 
       <section class="support-section wrap" id="support">
