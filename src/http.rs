@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use indicatif::{ProgressBar, ProgressDrawTarget, ProgressStyle};
-use ureq::{Agent, AgentBuilder};
+use ureq::Agent;
 
 use crate::releases::Remote;
 
@@ -17,11 +17,12 @@ pub struct Http {
 
 impl Http {
     pub fn new(verbose: bool, progress: bool) -> Self {
-        let agent = AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(20))
-            .timeout_read(Duration::from_secs(120))
+        let agent: Agent = Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(20)))
+            .timeout_per_read(Some(Duration::from_secs(120)))
             .user_agent(concat!("ladybird-nightly-installer/", env!("CARGO_PKG_VERSION")))
-            .build();
+            .build()
+            .into();
 
         Self { agent, verbose, progress: progress && std::io::stderr().is_terminal() }
     }
@@ -52,7 +53,11 @@ impl Http {
 
         let response = self.agent.get(url).call().map_err(|error| ureq_error(url, error))?;
 
-        let total = response.header("Content-Length").and_then(|value| value.parse::<u64>().ok());
+        let total = response
+            .headers()
+            .get("Content-Length")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok());
 
         let progress = if self.progress {
             let bar = match total {
@@ -81,7 +86,7 @@ impl Http {
                 .with_context(|| format!("could not replace {}", destination.display()))?;
         }
 
-        let mut reader = progress.wrap_read(response.into_reader());
+        let mut reader = progress.wrap_read(response.into_body().into_reader());
         let mut file = File::create(destination)
             .with_context(|| format!("could not create {}", destination.display()))?;
 
@@ -104,6 +109,7 @@ impl Remote for Http {
 
         let mut text = String::new();
         response
+            .into_body()
             .into_reader()
             .take(8 * 1024 * 1024)
             .read_to_string(&mut text)
@@ -112,10 +118,10 @@ impl Remote for Http {
     }
 
     fn asset_exists(&self, url: &str) -> Result<bool> {
-        match self.agent.get(url).set("Range", "bytes=0-0").call() {
-            Ok(response) => Ok(matches!(response.status(), 200 | 206)),
-            Err(ureq::Error::Status(403 | 404 | 410 | 416, _)) => Ok(false),
-            Err(ureq::Error::Status(code, _)) => {
+        match self.agent.get(url).header("Range", "bytes=0-0").call() {
+            Ok(response) => Ok(matches!(response.status().as_u16(), 200 | 206)),
+            Err(ureq::Error::StatusCode(403 | 404 | 410 | 416)) => Ok(false),
+            Err(ureq::Error::StatusCode(code)) => {
                 bail!("HTTP {code} while checking {url}")
             }
             Err(error) => Err(anyhow::anyhow!("network error while checking {url}: {error}")),
@@ -125,9 +131,7 @@ impl Remote for Http {
 
 fn ureq_error(url: &str, error: ureq::Error) -> anyhow::Error {
     match error {
-        ureq::Error::Status(code, _) => anyhow::anyhow!("HTTP {code} for {url}"),
-        ureq::Error::Transport(transport) => {
-            anyhow::anyhow!("network error for {url}: {transport}")
-        }
+        ureq::Error::StatusCode(code) => anyhow::anyhow!("HTTP {code} for {url}"),
+        other => anyhow::anyhow!("network error for {url}: {other}"),
     }
 }
