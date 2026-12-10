@@ -19,6 +19,39 @@ has_terminal() {
   [[ -t 0 ]] || { : < /dev/tty; } 2> /dev/null
 }
 
+spin() {
+  local pid="$1"
+  local msg="$2"
+  local frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+  local i=0
+
+  if ! { : > /dev/tty; } 2> /dev/null; then
+    wait "$pid"
+    return
+  fi
+
+  printf '\033[?25l' > /dev/tty
+  while kill -0 "$pid" 2> /dev/null; do
+    printf '\r%s %s' "${frames[i]}" "$msg" > /dev/tty
+    i=$(((i + 1) % ${#frames[@]}))
+    sleep 0.08
+  done
+  printf '\r\033[K\033[?25h' > /dev/tty
+
+  wait "$pid"
+}
+
+download() {
+  local url="$1"
+  local out="$2"
+  local msg="$3"
+
+  curl -fsSL --retry 3 --retry-delay 2 -o "$out" "$url" &
+  local pid=$!
+
+  spin "$pid" "$msg"
+}
+
 dispatch() {
   if [[ -t 0 ]]; then
     exec "$TMP_DIR/$ASSET" "$@"
@@ -45,8 +78,7 @@ run_installer() {
     esac
   done
 
-  # an explicit method is a request to install, so keep the old non-interactive
-  # behaviour and skip the confirmation prompt
+  # an explicit method is a request to install so keep the old non-interactive behaviour and skip the confirmation prompt
   if [[ "$has_yes" -eq 0 && "$installs" -eq 1 ]]; then
     dispatch --yes "$@"
   else
@@ -60,11 +92,11 @@ run_installer() {
 command -v curl &> /dev/null || die "curl is required to download the installer"
 
 TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
+trap 'rm -rf "$TMP_DIR"; printf "\033[?25h" > /dev/tty 2> /dev/null || true' EXIT
 
-curl -fsSL --retry 3 --retry-delay 2 -o "$TMP_DIR/$ASSET" "$BASE_URL/$ASSET" ||
+download "$BASE_URL/$ASSET" "$TMP_DIR/$ASSET" "Getting installer..." ||
   die "could not download the installer from $BASE_URL"
-curl -fsSL --retry 3 --retry-delay 2 -o "$TMP_DIR/$ASSET.sha256" "$BASE_URL/$ASSET.sha256" ||
+download "$BASE_URL/$ASSET.sha256" "$TMP_DIR/$ASSET.sha256" "Getting checksum..." ||
   die "could not download the installer checksum from $BASE_URL"
 
 if command -v sha256sum &> /dev/null; then
