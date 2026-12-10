@@ -17,6 +17,7 @@
         "--socket=fallback-x11",
         "--socket=pulseaudio",
         "--socket=session-bus",
+        "--system-talk-name=org.bluez",
         "--filesystem=xdg-config/gtk-3.0:ro",
         "--filesystem=xdg-download"
     ],
@@ -84,7 +85,6 @@
                 }
             ],
             "build-commands": [
-                "mkdir -p \"$FLATPAK_DEST/bin\"",
                 "./gn-whole-enchilada.sh"
             ],
             "cleanup": [
@@ -287,10 +287,6 @@
             ],
             "cleanup": [
                 "/bin"
-            ],
-            "post-install": [
-                "mkdir -p /app/share/libyuv",
-                "printf '%s\\n' 'if(NOT TARGET yuv)' '  add_library(yuv SHARED IMPORTED)' '  set_target_properties(yuv PROPERTIES IMPORTED_LOCATION \"/app/lib/libyuv.so\" INTERFACE_INCLUDE_DIRECTORIES \"/app/include\")' 'endif()' > /app/share/libyuv/libyuvConfig.cmake"
             ]
         },
         {
@@ -350,6 +346,10 @@
                     "url": "https://skia.googlesource.com/skia.git",
                     "commit": "e7c90ecca9444fe09598f1630ab7cee2c0ee027a",
                     "x-branch": "chrome/m148"
+                },
+                {
+                    "type": "patch",
+                    "path": "../vcpkg/overlay-ports/skia/015-dont-merge-dmsaa-and-texture-barrier-ops-tasks.patch"
                 },
                 {
                     "type": "file",
@@ -498,7 +498,7 @@
             "name": "ffmpeg",
             "buildsystem": "simple",
             "build-commands": [
-                "./configure --prefix=/app --libdir=/app/lib --enable-shared --disable-static --enable-pic --disable-doc --enable-debug --enable-runtime-cpudetect --disable-autodetect --build-suffix=-ladybird --disable-everything --disable-network --disable-ffmpeg --disable-ffplay --disable-ffprobe --enable-avcodec --disable-avdevice --disable-avformat --disable-avfilter --enable-swresample --disable-swscale --enable-libdav1d --enable-libopus --enable-zlib --enable-vulkan --enable-libdrm --enable-decoder=vp8,vp9,av1,libdav1d,theora,vorbis,opus,flac,mp3float,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_alaw,pcm_mulaw --enable-encoder=libopus --enable-hwaccel=vp9_vulkan,av1_vulkan --enable-parser=vp8,vp9,av1,mpegaudio --disable-optimizations",
+                "./configure --prefix=/app --libdir=/app/lib --enable-shared --disable-static --enable-pic --disable-doc --enable-debug --enable-runtime-cpudetect --disable-autodetect --build-suffix=-ladybird --disable-everything --disable-network --disable-ffmpeg --disable-ffplay --disable-ffprobe --enable-avcodec --disable-avdevice --disable-avformat --disable-avfilter --enable-swresample --disable-swscale --enable-libdav1d --enable-libopus --enable-zlib --enable-vulkan --enable-vaapi --enable-libdrm --enable-decoder=vp8,vp9,av1,libdav1d,theora,vorbis,opus,flac,mp3float,pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_alaw,pcm_mulaw --enable-encoder=libopus --enable-hwaccel=vp9_vulkan,av1_vulkan,vp9_vaapi,av1_vaapi --enable-parser=vp8,vp9,av1,mpegaudio --disable-optimizations",
                 "make -j$(nproc) V=1",
                 "make install"
             ],
@@ -506,16 +506,12 @@
                 {
                     "type": "git",
                     "url": "https://github.com/FFmpeg/FFmpeg.git",
-                    "commit": "946fcce07b6dcd0331c8cc609192aeff5e1924f8",
-                    "tag": "n9.0.2"
+                    "commit": "74e4393595cf2b5857f0da925c4e0dd74ea306e5",
+                    "tag": "n9.1"
                 },
                 {
                     "type": "patch",
                     "path": "../vcpkg/overlay-ports/ffmpeg/0100-ladybird-symbol-version-nodes.patch"
-                },
-                {
-                    "type": "patch",
-                    "path": "../vcpkg/overlay-ports/ffmpeg/0101-vulkan-decode-dpb-distinct-no-drm-modifiers.patch"
                 },
                 {
                     "type": "patch",
@@ -777,8 +773,7 @@
                 "-DLADYBIRD_GENERATE_SYMBOL_FILES=ON",
                 "-DENABLE_INSTALL_HEADERS=OFF",
                 "-DBUILD_TESTING=OFF",
-                "-DICU_ROOT=/app",
-                "-Dlibyuv_DIR=/app/share/libyuv"
+                "-DICU_ROOT=/app"
             ]
         }
     ]

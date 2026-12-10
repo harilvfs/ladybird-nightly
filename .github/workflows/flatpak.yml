@@ -179,20 +179,49 @@ jobs:
           rm -rf /var/lib/flatpak
           mv /var/lib/flatpak.rw /var/lib/flatpak
 
-      # use our snapshot; angle, skia and cargo-sources.json still come from upstream
+      # use our snapshot, or upstream's manifest if a referenced file was removed
       - name: Use the vendored Flatpak manifest
         run: |
           test -f /tmp/ladybird-nightly-flatpak.json
-          cp /tmp/ladybird-nightly-flatpak.json \
-            Meta/CMake/flatpak/org.ladybird.Ladybird.json
           python3 - <<'SCRIPT'
           import json
-          manifest = json.load(open("Meta/CMake/flatpak/org.ladybird.Ladybird.json"))
+          import pathlib
+
+          manifest_path = pathlib.Path("Meta/CMake/flatpak/org.ladybird.Ladybird.json")
+          upstream = json.loads(manifest_path.read_text())
+          vendored = json.loads(pathlib.Path("/tmp/ladybird-nightly-flatpak.json").read_text())
+
+          missing = []
+          for module in vendored["modules"]:
+              for source in module.get("sources", []):
+                  if isinstance(source, str):
+                      path = source
+                  elif isinstance(source, dict) and source.get("type") in ("file", "patch"):
+                      path = source.get("path")
+                  else:
+                      continue
+                  if not path or "://" in path or path.startswith("/"):
+                      continue
+                  if not (manifest_path.parent / path).exists():
+                      missing.append(f'{module["name"]}: {path}')
+
+          if missing:
+              print("The vendored Flatpak manifest references files missing from the upstream source:")
+              for entry in missing:
+                  print(f"  {entry}")
+              print("Falling back to the manifest shipped with this upstream commit.")
+              manifest = upstream
+          else:
+              print("Using the vendored Flatpak manifest.")
+              manifest = vendored
+
+          manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+
           modules = {module["name"]: module for module in manifest["modules"]}
+          assert manifest["app-id"] == "org.ladybird.Ladybird"
           assert "-DLADYBIRD_BASELINE_CPU_TARGET=ON" in modules["Ladybird"]["config-opts"]
-          assert any("mkdir -p" in command for command in modules["gn"]["build-commands"])
-          assert modules["libyuv"].get("post-install")
-          print("Vendored manifest checks passed")
+          assert modules["ffmpeg"]["sources"]
+          print("Flatpak manifest checks passed")
           SCRIPT
 
       - name: Build

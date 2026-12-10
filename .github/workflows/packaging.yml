@@ -472,7 +472,9 @@ jobs:
         run: |
           set -euo pipefail
           zypper --non-interactive refresh
+          # let the solver handle transient Tumbleweed package mismatches
           zypper --non-interactive install --no-recommends \
+            --force-resolution --allow-downgrade \
             autoconf autoconf-archive automake ca-certificates-mozilla ccache clang22 cmake \
             curl diffutils file findutils gcc16 gcc16-c++ git glslang-devel gzip libdrm-devel \
             liberation-fonts libglvnd-devel libpulse-devel libtool lld22 make nasm \
