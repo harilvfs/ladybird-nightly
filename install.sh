@@ -82,19 +82,19 @@ ensure_path() {
   case "$shell" in
   fish)
     config="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
-    line='fish_add_path "$HOME/.local/bin"'
+    line="fish_add_path \"\$HOME/.local/bin\""
     ;;
   zsh)
     config="${ZDOTDIR:-$HOME}/.zshrc"
-    line='export PATH="$HOME/.local/bin:$PATH"'
+    line="export PATH=\"\$HOME/.local/bin:\$PATH\""
     ;;
   bash)
     config="$HOME/.bashrc"
-    line='export PATH="$HOME/.local/bin:$PATH"'
+    line="export PATH=\"\$HOME/.local/bin:\$PATH\""
     ;;
   sh)
     config="$HOME/.profile"
-    line='export PATH="$HOME/.local/bin:$PATH"'
+    line="export PATH=\"\$HOME/.local/bin:\$PATH\""
     ;;
   *)
     return
