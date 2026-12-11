@@ -8,6 +8,8 @@ set -euo pipefail
 
 REPO="harilvfs/ladybird-nightly"
 ASSET="ladybird-nightly-installer-x86_64-unknown-linux-musl"
+INSTALLER="ladybird-nightly-installer"
+LOCAL_BIN="$HOME/.local/bin"
 BASE_URL="https://github.com/${REPO}/releases/download/installer-latest"
 
 die() {
@@ -52,16 +54,74 @@ download() {
   spin "$pid" "$msg"
 }
 
+install_self() {
+  RUNNER="$LOCAL_BIN/$INSTALLER"
+
+  if mkdir -p "$LOCAL_BIN" 2> /dev/null &&
+    cp "$TMP_DIR/$ASSET" "$RUNNER" &&
+    chmod 0755 "$RUNNER"; then
+    return
+  fi
+
+  printf 'warning: could not install %s to %s, running from a temporary copy\n' \
+    "$INSTALLER" "$LOCAL_BIN" >&2
+  RUNNER="$TMP_DIR/$ASSET"
+}
+
+on_path() {
+  case ":$PATH:" in
+  *":$LOCAL_BIN:"*) return 0 ;;
+  *) return 1 ;;
+  esac
+}
+
+ensure_path() {
+  local shell config line
+  shell="$(basename "${SHELL:-bash}")"
+
+  case "$shell" in
+  fish)
+    config="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
+    line='fish_add_path "$HOME/.local/bin"'
+    ;;
+  zsh)
+    config="${ZDOTDIR:-$HOME}/.zshrc"
+    line='export PATH="$HOME/.local/bin:$PATH"'
+    ;;
+  bash)
+    config="$HOME/.bashrc"
+    line='export PATH="$HOME/.local/bin:$PATH"'
+    ;;
+  sh)
+    config="$HOME/.profile"
+    line='export PATH="$HOME/.local/bin:$PATH"'
+    ;;
+  *)
+    return
+    ;;
+  esac
+
+  if [[ -f "$config" ]] && grep -qF '.local/bin' "$config"; then
+    return
+  fi
+
+  mkdir -p "$(dirname "$config")"
+  if printf '\n# added by the ladybird nightly installer\n%s\n' "$line" >> "$config" 2> /dev/null; then
+    printf 'added %s to PATH in %s\n' "$LOCAL_BIN" "$config" >&2
+    printf 'restart your shell to use %s\n' "$INSTALLER" >&2
+  fi
+}
+
 dispatch() {
   if [[ -t 0 ]]; then
-    exec "$TMP_DIR/$ASSET" "$@"
+    exec "$RUNNER" "$@"
   elif has_terminal; then
-    exec "$TMP_DIR/$ASSET" "$@" < /dev/tty
+    exec "$RUNNER" "$@" < /dev/tty
   elif [[ " $* " == *" --yes "* || " $* " == *" -y "* ]]; then
-    exec "$TMP_DIR/$ASSET" "$@"
+    exec "$RUNNER" "$@"
   else
     # no terminal for the menu, use the automatic method
-    exec "$TMP_DIR/$ASSET" --yes "$@"
+    exec "$RUNNER" --yes "$@"
   fi
 }
 
@@ -105,5 +165,10 @@ if command -v sha256sum &> /dev/null; then
 fi
 
 chmod +x "$TMP_DIR/$ASSET"
+
+install_self
+if ! on_path; then
+  ensure_path
+fi
 
 run_installer "$@"
