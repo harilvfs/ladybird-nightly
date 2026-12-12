@@ -225,6 +225,23 @@ jobs:
           SCRIPT
 
       - name: Build
+        id: build
+        continue-on-error: true
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: ${{ env.BUNDLE }}
+          manifest-path: Meta/CMake/flatpak/org.ladybird.Ladybird.json
+          arch: x86_64
+          cache: false
+          upload-artifact: false
+
+      # a reset connection while fetching sources should not fail the nightly
+      - name: Discard a partial bundle
+        if: steps.build.outcome == 'failure'
+        run: rm -f "$BUNDLE"
+
+      - name: Retry the build after a transient failure
+        if: steps.build.outcome == 'failure'
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           bundle: ${{ env.BUNDLE }}
