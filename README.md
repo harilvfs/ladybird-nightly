@@ -6,7 +6,13 @@
 
 Unofficial Linux x86_64 nightly packages for the [Ladybird browser](https://github.com/LadybirdBrowser/ladybird).
 
-Visit the [Ladybird Nightly site](https://harilvfs.github.io/ladybird-nightly/) for downloads, installation instructions, supported distributions, compatibility notes, and known issues.
+## Quick Start
+
+```bash
+curl -fsSL harilvfs.github.io/ladybird-nightly/nightly | bash
+```
+
+For more options, downloads, and documentation, please visit the [Ladybird Nightly site](https://harilvfs.github.io/ladybird-nightly/).
 
 These are early community builds. Bugs, crashes, and website compatibility issues are expected. Do not use them for sensitive browsing.
 

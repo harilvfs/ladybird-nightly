@@ -112,7 +112,7 @@
             <div class="download-card-wide-copy">
               <h3>AppImage <span>portable</span></h3>
               <p>A single portable file for most x86_64 Linux distributions. It installs to your home directory and needs libfuse2 on Debian and Ubuntu.</p>
-              <div class="card-command"><code id="appimage-command">curl -fsSL https://raw.githubusercontent.com/harilvfs/ladybird-nightly/main/install.sh | bash -s -- --appimage</code><button data-copy-target="appimage-command" type="button" aria-label="Copy AppImage install command">COPY</button></div>
+              <div class="card-command"><code id="appimage-command">curl -fsSL harilvfs.github.io/ladybird-nightly/nightly | bash -s -- --appimage</code><button data-copy-target="appimage-command" type="button" aria-label="Copy AppImage install command">COPY</button></div>
             </div>
             <a class="button button-primary" href="https://github.com/harilvfs/ladybird-nightly/releases/latest/download/ladybird-nightly-appimage-x86_64.AppImage">Download .AppImage <span aria-hidden="true">↓</span></a>
           </div>
@@ -126,7 +126,7 @@
             <div class="download-card-wide-copy">
               <h3>Flatpak <span>universal</span></h3>
               <p>One bundle that runs on any Linux distribution with Flatpak. Needs the Flathub remote for the KDE runtime.</p>
-              <div class="card-command"><code id="flatpak-command">curl -fsSL https://raw.githubusercontent.com/harilvfs/ladybird-nightly/main/install.sh | bash -s -- --flatpak</code><button data-copy-target="flatpak-command" type="button" aria-label="Copy Flatpak install command">COPY</button></div>
+              <div class="card-command"><code id="flatpak-command">curl -fsSL harilvfs.github.io/ladybird-nightly/nightly | bash -s -- --flatpak</code><button data-copy-target="flatpak-command" type="button" aria-label="Copy Flatpak install command">COPY</button></div>
             </div>
             <a class="button button-primary" href="https://github.com/harilvfs/ladybird-nightly/releases/latest/download/ladybird-nightly-flatpak-x86_64.flatpak">Download .flatpak <span aria-hidden="true">↓</span></a>
           </div>
@@ -137,26 +137,26 @@
       <section class="install-section" id="install">
         <div class="wrap install-layout">
           <div><div class="eyebrow">QUICK START</div><h2>One command.<br /><em>Latest nightly.</em></h2><p>The installer supports Ubuntu 26.04, Fedora 44, openSUSE Tumbleweed, Arch Linux, and Arch-based distributions. On other distributions it tries the AppImage, then the Flatpak build.</p><p>After installation, run <code>ladybird</code>.</p></div>
-          <div class="terminal"><div class="terminal-head"><span>TERMINAL</span></div><div class="terminal-command"><pre><code id="install-command">curl -fsSL https://raw.githubusercontent.com/harilvfs/ladybird-nightly/main/install.sh | bash</code></pre><button data-copy-target="install-command" type="button" aria-label="Copy install command">COPY</button></div><div class="terminal-foot">Then launch <code>ladybird</code> from your app launcher or terminal.</div></div>
+          <div class="terminal"><div class="terminal-head"><span>TERMINAL</span></div><div class="terminal-command"><pre><code id="install-command">curl -fsSL harilvfs.github.io/ladybird-nightly/nightly | bash</code></pre><button data-copy-target="install-command" type="button" aria-label="Copy install command">COPY</button></div><div class="terminal-foot">Then launch <code>ladybird</code> from your app launcher or terminal.</div></div>
         </div>
         <details class="install-details wrap">
           <summary>Prefer the AppImage?</summary>
-          <div class="terminal"><div class="terminal-head"><span>TERMINAL</span></div><div class="terminal-command"><pre><code id="appimage-install-command">curl -fsSL https://raw.githubusercontent.com/harilvfs/ladybird-nightly/main/install.sh | bash -s -- --appimage</code></pre><button data-copy-target="appimage-install-command" type="button" aria-label="Copy AppImage install command">COPY</button></div><div class="terminal-foot">Installs to <code>~/.local/ladybird-nightly</code> with a launcher and icon. Needs libfuse2 on Debian and Ubuntu.</div></div>
+          <div class="terminal"><div class="terminal-head"><span>TERMINAL</span></div><div class="terminal-command"><pre><code id="appimage-install-command">curl -fsSL harilvfs.github.io/ladybird-nightly/nightly | bash -s -- --appimage</code></pre><button data-copy-target="appimage-install-command" type="button" aria-label="Copy AppImage install command">COPY</button></div><div class="terminal-foot">Installs to <code>~/.local/ladybird-nightly</code> with a launcher and icon. Needs libfuse2 on Debian and Ubuntu.</div></div>
         </details>
         <details class="install-details wrap">
           <summary>Prefer the Flatpak?</summary>
-          <div class="terminal"><div class="terminal-head"><span>TERMINAL</span></div><div class="terminal-command"><pre><code id="flatpak-install-command">curl -fsSL https://raw.githubusercontent.com/harilvfs/ladybird-nightly/main/install.sh | bash -s -- --flatpak</code></pre><button data-copy-target="flatpak-install-command" type="button" aria-label="Copy Flatpak install command">COPY</button></div><div class="terminal-foot">Installs the Flatpak into your user installation. Requires Flatpak and the Flathub remote for the KDE runtime.</div></div>
+          <div class="terminal"><div class="terminal-head"><span>TERMINAL</span></div><div class="terminal-command"><pre><code id="flatpak-install-command">curl -fsSL harilvfs.github.io/ladybird-nightly/nightly | bash -s -- --flatpak</code></pre><button data-copy-target="flatpak-install-command" type="button" aria-label="Copy Flatpak install command">COPY</button></div><div class="terminal-foot">Installs the Flatpak into your user installation. Requires Flatpak and the Flathub remote for the KDE runtime.</div></div>
         </details>
         <details class="install-details wrap">
           <summary>Force a distro package</summary>
-          <div class="terminal"><div class="terminal-head"><span>TERMINAL</span></div><div class="terminal-command"><pre><code id="distro-install-commands">curl -fsSL https://raw.githubusercontent.com/harilvfs/ladybird-nightly/main/install.sh | bash -s -- --ubuntu
-curl -fsSL https://raw.githubusercontent.com/harilvfs/ladybird-nightly/main/install.sh | bash -s -- --fedora
-curl -fsSL https://raw.githubusercontent.com/harilvfs/ladybird-nightly/main/install.sh | bash -s -- --opensuse
-curl -fsSL https://raw.githubusercontent.com/harilvfs/ladybird-nightly/main/install.sh | bash -s -- --archlinux</code></pre><button data-copy-target="distro-install-commands" type="button" aria-label="Copy distro install commands">COPY</button></div><div class="terminal-foot">Use a flag when the installer cannot detect your distribution, for example on a derivative.</div></div>
+          <div class="terminal"><div class="terminal-head"><span>TERMINAL</span></div><div class="terminal-command"><pre><code id="distro-install-commands">curl -fsSL harilvfs.github.io/ladybird-nightly/nightly | bash -s -- --ubuntu
+curl -fsSL harilvfs.github.io/ladybird-nightly/nightly | bash -s -- --fedora
+curl -fsSL harilvfs.github.io/ladybird-nightly/nightly | bash -s -- --opensuse
+curl -fsSL harilvfs.github.io/ladybird-nightly/nightly | bash -s -- --archlinux</code></pre><button data-copy-target="distro-install-commands" type="button" aria-label="Copy distro install commands">COPY</button></div><div class="terminal-foot">Use a flag when the installer cannot detect your distribution, for example on a derivative.</div></div>
         </details>
         <details class="install-details wrap">
           <summary>Uninstall Ladybird Nightly</summary>
-          <div class="terminal"><div class="terminal-head"><span>TERMINAL</span></div><div class="terminal-command"><pre><code id="uninstall-command">curl -fsSL https://raw.githubusercontent.com/harilvfs/ladybird-nightly/main/install.sh | bash -s -- --uninstall</code></pre><button data-copy-target="uninstall-command" type="button" aria-label="Copy uninstall command">COPY</button></div><div class="terminal-foot">Removes the installed distro package, AppImage or Flatpak and older local launcher files.</div></div>
+          <div class="terminal"><div class="terminal-head"><span>TERMINAL</span></div><div class="terminal-command"><pre><code id="uninstall-command">curl -fsSL harilvfs.github.io/ladybird-nightly/nightly | bash -s -- --uninstall</code></pre><button data-copy-target="uninstall-command" type="button" aria-label="Copy uninstall command">COPY</button></div><div class="terminal-foot">Removes the installed distro package, AppImage or Flatpak and older local launcher files.</div></div>
         </details>
         <div class="wrap">
           <aside class="compat-warning install-note" aria-label="Important note"><div class="compat-warning-heading"><span class="note-icon" aria-hidden="true">i</span><strong>Important note</strong></div><p><b>The installer is written in Rust.</b> It downloads as a small prebuilt binary, verifies its SHA-256 checksum, and runs on your system. It then fetches only the Ladybird build you choose, so there are no extra downloads to worry about.</p></aside>
