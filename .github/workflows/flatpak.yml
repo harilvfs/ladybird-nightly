@@ -215,6 +215,19 @@ jobs:
               print("Using the vendored Flatpak manifest.")
               manifest = vendored
 
+          # raw.githubusercontent.com returns 429 to shared runner addresses; jsdelivr serves the same bytes
+          raw = "https://raw.githubusercontent.com/"
+          for module in manifest["modules"]:
+              for source in module.get("sources", []):
+                  url = source.get("url", "") if isinstance(source, dict) else ""
+                  if not url.startswith(raw):
+                      continue
+                  parts = url[len(raw):].split("/")
+                  if len(parts) < 4:
+                      continue
+                  owner, repo, ref, rest = parts[0], parts[1], parts[2], "/".join(parts[3:])
+                  source["url"] = f"https://cdn.jsdelivr.net/gh/{owner}/{repo}@{ref}/{rest}"
+
           manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
 
           modules = {module["name"]: module for module in manifest["modules"]}
@@ -235,10 +248,12 @@ jobs:
           cache: false
           upload-artifact: false
 
-      # a reset connection while fetching sources should not fail the nightly
-      - name: Discard a partial bundle
+      # a reset connection or rate limit while fetching sources should not fail the nightly
+      - name: Wait and discard a partial bundle
         if: steps.build.outcome == 'failure'
-        run: rm -f "$BUNDLE"
+        run: |
+          sleep 60
+          rm -f "$BUNDLE"
 
       - name: Retry the build after a transient failure
         if: steps.build.outcome == 'failure'
