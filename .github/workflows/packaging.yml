@@ -755,7 +755,7 @@ jobs:
             echo ""
             echo "**Easiest way to install (picks the right package for your distro):**"
             echo '```bash'
-            echo "curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/install.sh | bash"
+            echo "curl -fsSL https://harilvfs.github.io/ladybird-nightly/nightly | bash"
             echo '```'
             echo ""
             echo "**Or install by hand:**"
@@ -792,7 +792,7 @@ jobs:
             if [[ "$has_flatpak" -eq 1 ]]; then
               echo "Any other distro (Flatpak, needs the Flathub remote for the KDE runtime):"
               echo '```bash'
-              echo "curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/install.sh | bash -s -- --flatpak"
+              echo "curl -fsSL https://harilvfs.github.io/ladybird-nightly/nightly | bash -s -- --flatpak"
               echo '```'
               echo ""
               echo "Or install the downloaded bundle by hand:"
