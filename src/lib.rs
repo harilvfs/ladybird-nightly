@@ -29,7 +29,7 @@ pub fn run(cli: Cli) -> Result<()> {
     cli.validate()?;
 
     if cli.uninstall || cli.command == Some(Command::Uninstall) {
-        return uninstall::run(cli.verbose);
+        return uninstall::run(cli.verbose, cli.remove_installer);
     }
 
     if cli.command == Some(Command::Doctor) {
@@ -50,7 +50,7 @@ pub fn run(cli: Cli) -> Result<()> {
                     choice = Some(selected);
                     break;
                 }
-                Action::Uninstall => return uninstall::run(cli.verbose),
+                Action::Uninstall => return uninstall::run(cli.verbose, false),
                 Action::Doctor => {
                     doctor(&cli)?;
                     if !ui::after_doctor()? {

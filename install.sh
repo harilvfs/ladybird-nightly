@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # usage: curl -fsSL https://raw.githubusercontent.com/harilvfs/ladybird-nightly/main/install.sh | bash
-# flags: --ubuntu --fedora --opensuse --archlinux --appimage --flatpak --uninstall
+# flags: --ubuntu --fedora --opensuse --archlinux --appimage --flatpak --uninstall [--remove-installer]
 # bare runs the menu, a method flag installs without confirmation.
 
 set -euo pipefail

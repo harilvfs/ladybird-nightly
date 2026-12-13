@@ -6,7 +6,7 @@ use crate::releases::InstallMethod;
 use crate::state::{self, InstallRecord};
 use crate::system;
 
-pub fn run(verbose: bool) -> Result<()> {
+pub fn run(verbose: bool, remove_installer: bool) -> Result<()> {
     println!("Uninstalling Ladybird Nightly...");
 
     let record = match state::load() {
@@ -26,7 +26,29 @@ pub fn run(verbose: bool) -> Result<()> {
     appimage::uninstall(record.as_ref().and_then(|r| r.appimage.as_deref()), verbose)?;
     state::clear()?;
 
+    if remove_installer {
+        let executable = std::env::current_exe()?;
+        remove_installer_file(&executable)?;
+
+        if let Some(home) = std::env::var_os("HOME") {
+            remove_installer_file(
+                &std::path::PathBuf::from(home).join(".local/bin/ladybird-nightly-installer"),
+            )?;
+        }
+    }
+
     println!("Done.");
+    Ok(())
+}
+
+fn remove_installer_file(path: &std::path::Path) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => println!("Removed installer: {}", path.display()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(anyhow::anyhow!("could not remove installer {}: {error}", path.display()));
+        }
+    }
     Ok(())
 }
 

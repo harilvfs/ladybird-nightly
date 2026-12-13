@@ -36,7 +36,7 @@ Examples:
   ladybird-nightly-installer install --yes
   ladybird-nightly-installer --appimage --dry-run
   ladybird-nightly-installer doctor
-  ladybird-nightly-installer --uninstall",
+  ladybird-nightly-installer --uninstall --remove-installer",
     styles = styles(),
     group = ArgGroup::new("method").multiple(false)
 )]
@@ -72,6 +72,10 @@ pub struct Cli {
     /// remove a previous install (alias for the uninstall subcommand)
     #[arg(long, global = true)]
     pub uninstall: bool,
+
+    /// remove the installer executable after uninstalling Ladybird Nightly
+    #[arg(long, global = true)]
+    pub remove_installer: bool,
 
     /// assume yes for confirmations and skip the interactive menu
     #[arg(long, short = 'y', global = true)]
@@ -166,6 +170,10 @@ impl Cli {
     pub fn validate(&self) -> Result<()> {
         let uninstall = self.uninstall || self.command == Some(Command::Uninstall);
 
+        if self.remove_installer && !uninstall {
+            bail!("--remove-installer requires --uninstall or the uninstall subcommand");
+        }
+
         if uninstall && self.has_method_flag() {
             bail!("uninstall cannot be combined with an install method flag");
         }
@@ -223,6 +231,12 @@ mod tests {
     #[test]
     fn uninstall_rejects_other_subcommands() {
         let cli = Cli::try_parse_from(["installer", "doctor", "--uninstall"]).unwrap();
+        assert!(cli.validate().is_err());
+    }
+
+    #[test]
+    fn remove_installer_requires_uninstall() {
+        let cli = Cli::try_parse_from(["installer", "--remove-installer"]).unwrap();
         assert!(cli.validate().is_err());
     }
 
