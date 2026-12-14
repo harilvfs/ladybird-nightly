@@ -5,7 +5,7 @@ const HELP: &str = r#"
 Usage: cargo xtask <COMMAND>
 
 Commands:
-  ci                  Run all CI checks (fmt, clippy, test, etc.)
+  ci                  Run all CI checks (fmt, clippy, check, test, taplo, deny, shell)
 "#;
 
 fn main() -> anyhow::Result<()> {
@@ -21,18 +21,13 @@ fn main() -> anyhow::Result<()> {
     match subcommand.as_str() {
         "ci" => {
             cmd!(sh, "cargo fmt --all --check").run()?;
-            cmd!(sh, "cargo clippy --workspace -- -D warnings").run()?;
-            cmd!(sh, "cargo test --workspace --locked").run()?;
-            if cmd!(sh, "taplo --version").run().is_ok() {
-                cmd!(sh, "taplo fmt --check").run()?;
-            } else {
-                println!("Warning: taplo not found, skipping.");
-            }
-            if cmd!(sh, "cargo deny --version").run().is_ok() {
-                cmd!(sh, "cargo deny check").run()?;
-            } else {
-                println!("Warning: cargo-deny not found, skipping.");
-            }
+            cmd!(sh, "cargo clippy --workspace --all-targets --locked -- -D warnings").run()?;
+            cmd!(sh, "cargo check --workspace --all-targets --locked").run()?;
+            cmd!(sh, "cargo test --workspace --all-targets --locked").run()?;
+            cmd!(sh, "taplo fmt --check").run()?;
+            cmd!(sh, "cargo deny check").run()?;
+            cmd!(sh, "shellcheck --severity=warning install.sh shellcheck.sh shfmt.sh").run()?;
+            cmd!(sh, "shfmt -d -i 2 -sr install.sh shellcheck.sh shfmt.sh").run()?;
 
             Ok(())
         }

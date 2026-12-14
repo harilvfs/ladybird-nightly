@@ -7,6 +7,7 @@ on:
       - '**/*.rs'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'xtask/Cargo.toml'
       - '**/*.sh'
       - 'deny.toml'
       - 'taplo.toml'
@@ -20,6 +21,7 @@ on:
       - '**/*.rs'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'xtask/Cargo.toml'
       - '**/*.sh'
       - 'deny.toml'
       - 'taplo.toml'
@@ -62,29 +64,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y shellcheck shfmt
 
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
-      - name: Run clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
-
-      - name: Check
-        run: cargo check --all-targets --locked
-
-      - name: Run tests
-        run: cargo test --all-targets --locked
-
-      - name: Check toml formatting
-        run: taplo fmt --check
-
-      - name: Check dependencies
-        run: cargo deny check
-
-      - name: Check shell scripts
-        run: shellcheck --severity=warning install.sh shellcheck.sh shfmt.sh
-
-      - name: Check shell formatting
-        run: shfmt -d -i 2 -sr install.sh shellcheck.sh shfmt.sh
+      - name: Run CI checks
+        run: cargo xtask ci
 
   build:
     name: Build static binary
