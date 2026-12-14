@@ -766,6 +766,8 @@ jobs:
               echo "sudo apt install ./ladybird-nightly-ubuntu-26.04-x86_64-*.deb"
               echo '```'
               echo ""
+              echo "Debian: the Ubuntu .deb targets Ubuntu 26.04, and Debian's older Qt and system libraries usually fail. Use the AppImage or Flatpak build instead."
+              echo ""
             fi
             if [[ "$has_fedora" -eq 1 ]]; then
               echo "Fedora 44:"

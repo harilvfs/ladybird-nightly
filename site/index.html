@@ -103,6 +103,13 @@
             <a class="button button-primary" href="https://github.com/harilvfs/ladybird-nightly/releases/latest/download/ladybird-nightly-arch-x86_64.pkg.tar.zst">Download package <span aria-hidden="true">↓</span></a>
           </article>
         </div>
+        <aside class="compat-warning debian-note" aria-label="Debian note">
+          <div class="compat-warning-heading">
+            <img class="debian-icon" src="assets/distro-icons/debian.png" alt="" />
+            <strong>Using Debian?</strong>
+          </div>
+          <p>Ubuntu and Debian both use <code>.deb</code>, but the Ubuntu package targets Ubuntu 26.04. Debian ships older Qt and system libraries, so the Ubuntu build usually fails to install or start there. Use the AppImage or Flatpak build below instead.</p>
+        </aside>
         <article class="download-card download-card-wide" data-distro="appimage">
           <div class="card-top">
             <svg class="distro-icon distro-icon-svg" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5h7l4 4v13h-11Z"/><path d="M13.5 3.5v4h4"/><path d="M9 12.5h6M9 16h6"/></svg>
