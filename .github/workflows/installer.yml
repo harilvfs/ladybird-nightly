@@ -52,6 +52,7 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
+          workspaces: ". -> build"
           key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}
 
       - name: Install tools
@@ -87,13 +88,15 @@ jobs:
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> build"
 
       - name: Build
         run: cargo build --release --locked --target x86_64-unknown-linux-musl
 
       - name: Stage binary
         run: |
-          cp target/x86_64-unknown-linux-musl/release/ladybird-nightly-installer \
+          cp build/x86_64-unknown-linux-musl/release/ladybird-nightly-installer \
             ladybird-nightly-installer-x86_64-unknown-linux-musl
           sha256sum ladybird-nightly-installer-x86_64-unknown-linux-musl \
             > ladybird-nightly-installer-x86_64-unknown-linux-musl.sha256
