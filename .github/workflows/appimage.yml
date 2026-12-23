@@ -178,6 +178,10 @@ jobs:
       - name: Install the build dependencies
         run: ./Meta/Docker/ci/install-build-dependencies.sh
 
+      # ubuntu 24.04 ships make 4.3, but vcpkg needs 4.4 or newer
+      - name: Install GNU Make
+        run: ./Meta/install-make.sh
+
       - name: Build
         uses: LadybirdBrowser/ladybird/.github/actions/build@master
         with:
